@@ -27,7 +27,7 @@
 		"test:update-snapshots": "vitest run -u",
 		"test:coverage": "vitest run --coverage --silent=true",
 		"test:coverage:verbose": "vitest run --coverage",
-		"test": "npm run fix:check && npm run typecheck && npm run test:run && npm run build",
+		"test": "npm run fix:check && node scripts/check-boundaries.mjs && npm run typecheck && npm run test:run && npm run build",
 		"deps:check": "node scripts/check-updates.mjs",
 		"ui:add": "shadcn add"
 	},

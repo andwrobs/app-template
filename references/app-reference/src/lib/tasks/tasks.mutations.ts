@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getTaskService } from "~/services";
 import { taskKeys } from "./tasks.queries";
-import type { Task, TaskOrder } from "./tasks.service";
+import type { Task, TaskOrder } from "./tasks";
 
 /** Renames a task, then refreshes every list and detail in its project. */
 export function useRenameTask(projectId: string) {

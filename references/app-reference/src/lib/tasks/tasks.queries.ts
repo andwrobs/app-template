@@ -1,4 +1,4 @@
-import type { TaskOrder } from "./tasks.service";
+import type { TaskOrder } from "./tasks";
 
 /**
  * Every key for tasks, from broad to narrow. Invalidating a key refreshes

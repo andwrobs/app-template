@@ -26,6 +26,16 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx vitest run --root .. --dir ../maintainers --environment node
+      - name: Verify generated applications
+        if: matrix.node == 24
+        run: |
+          for variant in full bare; do
+            flags=(--no-install)
+            if [[ "$variant" == bare ]]; then flags+=(--no-examples); fi
+            destination="$RUNNER_TEMP/generated-$variant"
+            node bin/create-react-spa.mjs "$destination" "${flags[@]}"
+            (cd "$destination" && npm ci && npm test)
+          done
   app-reference:
     runs-on: ubuntu-latest
     defaults:

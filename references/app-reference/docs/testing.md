@@ -187,7 +187,7 @@ export function renderApp(url: string) {
 
 ```tsx
 // src/routes/project/project.route.test.tsx
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { renderRoute } from "../../../test-utils/render-route";
 import { stubApi } from "../../../test-utils/stub-api";
@@ -216,6 +216,20 @@ test("a project the server doesn't have shows Not found", async () => {
 
 	expect(await screen.findByRole("heading", { name: "Not found" })).toBeDefined();
 });
+
+test("toggling details from a button child restores focus to the actual opener", async () => {
+	stubApi({ "GET /api/projects/p1/tasks": [] });
+	renderRoute(projectRoute, "/projects/p1");
+	const toggle = await screen.findByRole("button", { name: "Details" });
+	const child = document.createElement("span");
+	child.tabIndex = -1;
+	toggle.appendChild(child);
+	fireEvent.click(child);
+	expect(toggle.getAttribute("aria-pressed")).toBe("true");
+	fireEvent.click(child);
+	expect(toggle.getAttribute("aria-pressed")).toBe("false");
+	expect(document.activeElement).toBe(toggle);
+});
 ```
 
 - **Stub `fetch`, nothing closer.** Mocking a hook, a store or a query replaces
@@ -233,7 +247,7 @@ test("a project the server doesn't have shows Not found", async () => {
 
 ```tsx
 // src/routes.test.tsx
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { renderApp } from "../test-utils/render-route";
 import { stubApi } from "../test-utils/stub-api";
@@ -264,6 +278,17 @@ test("a URL no route matches shows Not found", async () => {
 	renderApp("/nowhere");
 
 	expect(await screen.findByRole("heading", { name: "Not found" })).toBeDefined();
+});
+
+test("submitting the sign-in form sends its credentials and shows a rejection", async () => {
+	const { requests } = stubApi({ "POST /api/session": new Response(null, { status: 403 }) });
+	renderApp("/sign-in");
+	fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "reader@example.com" } });
+	fireEvent.change(screen.getByLabelText("Password"), { target: { value: "example-password" } });
+	fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+	expect((await screen.findByRole("alert")).textContent).toContain("try again");
+	expect(requests).toHaveLength(1);
+	expect(await requests[0]?.json()).toEqual({ email: "reader@example.com", password: "example-password" });
 });
 ```
 

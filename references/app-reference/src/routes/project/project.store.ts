@@ -44,7 +44,7 @@ type Project = ProjectState & {
 	start(): () => void;
 };
 
-/** What the screen needs from outside. `project.provider.tsx` builds it. */
+/** External operations bound by the route's store initializer. */
 export type ProjectDeps = Pick<DetailsDeps, "dockedOpen" | "layout"> &
 	Pick<ArchiveDeps, "sendArchive" | "newKey">;
 

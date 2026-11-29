@@ -14,12 +14,14 @@ a page and `react-router` for other route work.
   `.react-router/types`), the root HydrateFallback, and static `build/client` output.
 - `src/lib/ui` is the design system (React Aria + shadcn `aria-nova`): one module per
   component, no category folders, and no imports of React Router, TanStack, Zustand,
-  other `~/lib` code, or routes (Biome enforces this). `src/lib/app` wraps every
+  other `~/lib` code, or routes (the architecture checks enforce this). `src/lib/app` wraps every
   route. Keep `components.json` aliases in sync. See
   [code organization](docs/code-organization.md).
 - Query owns remote data, Router owns URL state, TanStack Form owns form state, Table
   owns table behavior, Pacer owns rate control. Use Zustand only for shared client
-  state none of them own. Zod validates boundaries. See
+  state none of them own. Key a route store's provider by the subject ID when
+  that state belongs to one screen. Use an app-lifetime store for state that
+  must survive navigation. Zod validates boundaries. See
   [state ownership](docs/services-and-state.md#state-ownership) and
   [data and forms](docs/data-and-forms.md).
 - Dependencies point one way: components → feature hooks, stores, and query options
@@ -27,12 +29,12 @@ a page and `react-router` for other route work.
   factory typed by an `XService` type. `src/services.ts`, the composition root,
   exports a getter per service, built on first call; everything else calls the
   getters. Components never import services and bind handlers from hooks by
-  reference, never inline (Biome enforces both). See [services and state](docs/services-and-state.md).
+  reference, never inline (the architecture checks enforce both). See [services and state](docs/services-and-state.md).
 - A route folder is its role files (`.route.ts`, `.page.tsx`, `.queries.ts`, and the
   rest) plus one `lib/` for everything else it owns. `.route.ts` holds `meta` and
   `clientLoader` and ends with `export default XPage`. Shared code goes in a named
   `src/lib` capability; services live in a `src/lib` domain folder. Nothing outside a
-  route imports its files (Biome enforces this). kebab-case file names, named exports,
+  route imports its files (the architecture checks enforce this). kebab-case file names, named exports,
   `type` not `interface`, no `index.ts` barrels. See [code organization](docs/code-organization.md).
 - Prefer strong encapsulation: a reader should see what a module owns from its
   name and public interface. Pages compose features; views render state

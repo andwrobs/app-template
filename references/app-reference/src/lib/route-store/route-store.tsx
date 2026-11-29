@@ -72,6 +72,7 @@ export function sliceScopes<State extends object>(
 			get: () => get()[key],
 			set(next, action) {
 				if (Object.is(get()[key], next)) return;
+				// The scope ties next to this key, which the computed property type loses.
 				set({ [key]: next } as unknown as Partial<State>, false, `${key}/${action}`);
 			},
 		};

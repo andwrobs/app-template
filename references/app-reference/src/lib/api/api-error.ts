@@ -42,7 +42,7 @@ export function classifyFailure(
 	error: unknown,
 ): { status: "failed"; reason: FailureReason } | { status: "uncertain" } {
 	const status = statusOf(error);
-	if (status === undefined || status >= 500) return { status: "uncertain" };
+	if (status === undefined || status < 400 || status >= 500) return { status: "uncertain" };
 	if (status === 400 || status === 422) return { status: "failed", reason: "invalid" };
 	if (status === 403) return { status: "failed", reason: "forbidden" };
 	if (status === 404) return { status: "failed", reason: "not-found" };

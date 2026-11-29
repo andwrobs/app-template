@@ -116,12 +116,35 @@ src/
 
 A capability that renders has three parts.
 
+The connected component binds the hook to the view. These arrows describe their
+relationships; the hook reads each value from its existing owner.
+
+```mermaid
+flowchart TB
+    page["Page: composes capabilities"]
+    subgraph capability["One capability"]
+        connected["Connected component: binds hook to view"]
+        hook["Feature hook: joins state and intent"]
+        view["View: renders props and raises intent"]
+        connected -->|"calls"| hook
+        connected -->|"renders with hook results"| view
+        view -->|"invokes supplied callbacks"| hook
+    end
+    owners["Query, URL, settings, route store"]
+    page -->|"renders"| connected
+    hook -->|"reads through hooks and calls actions"| owners
+```
+
+The hook does not create a second copy of these owners' state. A slice is one part
+of the route store; it is not the whole capability. The code below shows the three
+parts for Details.
+
 **The view** renders what it is given and reports what the user did. It imports no
 store, query or router hook, so it can be rendered with plain props.
 
 ```tsx
 // src/routes/project/lib/details/details-toggle-view.tsx
-import type { Ref } from "react";
+import type { MouseEventHandler, Ref } from "react";
 
 /** A view: renders what it is given and says what the user did. No hooks into the app. */
 export function DetailsToggleView({
@@ -130,13 +153,13 @@ export function DetailsToggleView({
 	ref,
 }: {
 	open: boolean;
-	onToggle(trigger: HTMLElement): void;
+	onToggle: MouseEventHandler<HTMLButtonElement>;
 	ref: Ref<HTMLButtonElement>;
 }) {
 	return (
 		<button
 			aria-pressed={open}
-			onClick={(event) => onToggle(event.currentTarget)}
+			onClick={onToggle}
 			ref={ref}
 			type="button"
 		>
@@ -152,7 +175,7 @@ invalidation and focus live here or below, never in JSX handlers.
 
 ```ts
 // src/routes/project/lib/details/use-details.ts
-import { useEffect } from "react";
+import { type MouseEvent, useEffect } from "react";
 import { useDetailsOpen } from "~/lib/preferences/settings";
 import { ProjectFocus, useProjectActions, useProjectStore } from "../../project.store";
 
@@ -167,8 +190,8 @@ export function useDetails() {
 		docked,
 		open: docked ? dockedOpen : drawerOpen,
 		/** Whatever was pressed is where focus comes back to. */
-		toggle(trigger: HTMLElement) {
-			focus.remember("detailsOpener", trigger);
+		toggle(event: MouseEvent<HTMLButtonElement>) {
+			focus.remember("detailsOpener", event.currentTarget);
 			details.toggle();
 		},
 		close: details.close,

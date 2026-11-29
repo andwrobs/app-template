@@ -73,7 +73,7 @@ Do this the first time two capabilities need the same state.
 
 1. Create `<route>.store.ts`: state and actions types, `createXStore(deps)`, and
    the context from `createRouteStoreContext` ([route stores](state/route-stores.md)).
-2. Create `<route>.provider.tsx`: build the ports, and render the store's provider
+2. Create `<route>.provider.tsx`: bind the ports in a route-private initializer and render the store's provider
    with `key` set to the subject's id. Render it in the page, around everything
    that reads the store.
 3. Move the shared state into a slice (next recipe).

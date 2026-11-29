@@ -2,7 +2,7 @@ import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
 import { classifyFailure } from "~/lib/api/api-error";
 import { useRenameTask } from "~/lib/tasks/tasks.mutations";
-import type { Task } from "~/lib/tasks/tasks.service";
+import type { Task } from "~/lib/tasks/tasks";
 
 const schema = z.object({ name: z.string().trim().min(1, "Give the task a name.") });
 

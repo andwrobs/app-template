@@ -25,7 +25,7 @@ Part of the [app reference](README.md).
 - **Services live in a `src/lib` domain folder,** beside the domain's schema
   (`src/lib/tasks/tasks.service.ts`). `src/services.ts` exports a getter for each
   (`getTaskService`) that builds it on the first call; no service is built at
-  module load. Only that file and tests import a service module. Nothing outside a route imports its files.
+  module load. Only that file and tests import a service module. Route registries compose route modules. Tests and the reference’s Framework adapter can exercise or reuse the corresponding route. Other features use shared capabilities in `lib`.
 - **Named exports by default.** Framework Mode requires default exports for its
   route components and configuration files; those are deliberate exceptions.
   For a separate page, explicitly import the named component in the route module,
@@ -52,29 +52,41 @@ both, the screen is always a separate `.page.tsx`. See [routing](routing.md) and
   `Route.ComponentProps`, including when the component lives in `.page.tsx`.
 - **Views take data and callbacks; hooks return intent and status.** A callback is
   named for the intent (`archive`, `rename`), not the event (`onClick`).
-- **Early returns over nested conditions.** No nested ternaries.
+- **Pass functions supplied as JSX attributes by reference.** This includes
+  event handlers, render props such as `renderEmptyState`, and provider factories
+  such as `create`. Use a module-level function or a callback supplied by a prop,
+  hook, or factory.
+- **Prefer early returns for branching behavior.** Split nested conditions when the cases deserve names.
 - **Effects only synchronise with something outside React.** Derive during render;
   respond to events in handlers.
 - **No `useMemo`/`useCallback` by default.** Add one for a measured cost or a
   required stable identity, with a comment saying which.
+
+## Store lifetime
+
+Choose the state owner first. A table, form, URL, Query cache or component may
+already own the value. For shared client state that belongs to one project,
+key the store provider by project ID and create the store once per mount.
+A rerender of A keeps A's store. Opening B creates a fresh store. A pending
+write for A settles against A and refreshes A's query keys. Work whose progress
+must follow the user across screens belongs to an app-lifetime owner, as does
+a device-wide preference such as theme. See [state ownership](state/README.md)
+and [leaving during a request](state/commands.md#leaving-the-screen-during-a-request).
 
 ## Types
 
 - **`type`, not `interface`**, unless declaration merging is needed.
 - **No `any`, no non-null `!`, no `enum`.** Use `unknown` and narrow; use string
   unions.
-- **`as` only at a parsed boundary**, next to the check that justifies it.
-- **Parse what crosses a boundary** (network, storage, URL) with a schema, and
-  infer the type from the schema.
-- **Exported functions declare their return type** when it isn't a one-line
-  expression.
+- **Validate external values before narrowing them.** Inside typed Router or store adapters, explain any assertion required to preserve a relationship the library types lose.
+- **Validate network, storage and URL values at entry.** Use schemas for structured payloads and infer their domain types. Small URL parameters can use a parser with explicit allowed values and a fallback.
+- **Declare the contracts callers depend on.** Give service factories and shared boundary APIs explicit return types. Pages, hooks and thin adapters can infer theirs.
 
 ## Comments
 
 - **Comments say why**, or state a constraint the code can't show. Never what the
   next line does.
-- **Every exported symbol has a one- or two-line doc comment** saying what it is
-  for, not how it works.
+- **Document public contracts whose purpose or constraints need explanation**, especially lifetime, error handling and cleanup. A self-explanatory export can stand on its name and type.
 - **No commented-out code, no change history, no "new"/"old"/"fixed" notes.** Git
   holds those.
 - **A `TODO` names what blocks it** and where the work is tracked, or it isn't

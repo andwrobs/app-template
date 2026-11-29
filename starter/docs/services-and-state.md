@@ -90,7 +90,7 @@ export function createTasksService({ api }: Deps): TasksService {
 - **`Deps` lists types, never factories or getters:**
   `type Deps = { api: ApiClient; ledger: LedgerService }`.
 - **Services import no React, router, TanStack, Zustand, UI, routes, or service
-  getters.** Anything they need arrives through `Deps`. Biome enforces this.
+  getters.** Anything they need arrives through `Deps`. The architecture checks enforce this.
 - **Stateless, not pure.** I/O and side effects are fine; state kept between calls
   isn't.
 - **Fixed file anatomy:** the `XService` type, `Deps`, and the factory, nothing else.
@@ -126,7 +126,7 @@ export const getBillingService = once(() =>
 ```
 
 - **One composition root.** Outside tests, it's the only module that imports a
-  factory. Biome enforces this.
+  factory. The architecture checks enforce this.
 - **Factories stay with their domain** in a `src/lib` folder, beside its schema;
   only the getters live here.
 - **Every export is `once(() => createXService(deps))`.** No service or client is
@@ -136,7 +136,7 @@ export const getBillingService = once(() =>
 - **Never call a factory in a component or hook.** It would create a new instance on
   every render.
 - **Consumers call getters:** `import { getTasksService } from "~/services"`. Query
-  options, feature and action hooks, and stores call them where the service is used,
+  options, feature and action hooks, and app-lifetime stores call them where the service is used,
   never at module level, and never construct services; components never import them.
 - **Swap implementations here.** A fake server, fixture data, or a demo mode changes
   this file, not its consumers.
@@ -152,7 +152,8 @@ Every kind of state has one owner, and data never lives in two.
 | Form values, validation, and submission | TanStack Form | A request form's fields and errors |
 | Table behavior | TanStack Table | Row selection, column visibility |
 | Timing | TanStack Pacer | A debounced search, a throttled autosave |
-| Shared client state no library owns | Zustand stores | The theme, a draft that spans routes |
+| Shared client state for one subject on screen | Route-scoped Zustand store | Project selection shared by a toolbar and an archive dialog |
+| Client state that must survive leaving the screen | App-lifetime owner in a named `src/lib` capability | Theme, upload progress shown across routes |
 | One component's state | `useState` / `useReducer` | An open popover, hover, focus |
 
 - **Query functions call services:** `queryFn: ({ signal }) => getTasksService().list({
@@ -189,7 +190,7 @@ export function useTaskActions() {
 	const queryClient = useQueryClient();
 	const complete = useMutation({
 		mutationFn: getTasksService().complete,
-		onSuccess: () => queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+		onSettled: () => queryClient.invalidateQueries({ queryKey: taskKeys.all }),
 	});
 	return { completeTask: complete.mutate, isCompleting: complete.isPending };
 }
@@ -197,44 +198,32 @@ export function useTaskActions() {
 
 ## Stores
 
-Stores are global, module-level Zustand stores that hold shared client state and
-expose thin actions. Decisions stay in services.
+Choose the lifetime after checking the [state ownership table](#state-ownership).
 
-```ts
-// lib/request-draft/request-draft.ts
-import { create } from "zustand";
+- **One subject on screen.** When several features share a project's selection
+  or archive dialog, create a vanilla store in a route-owned factory. Key the
+  provider by project ID and initialize the store lazily once per mount. A
+  rerender of A keeps its selection. Navigating to B mounts a new store with
+  initial state and cleans up A's subscriptions. Revisiting A after unmount
+  starts a fresh selection. Keep the shell above that keyed provider.
+- **An issued write.** Unmounting the provider does not cancel a request already
+  sent. Bind the originating store and project ID when starting the operation.
+  If A's reply arrives while B is open, settle A's operation and refresh the
+  affected query keys for A. B keeps its own selection, dialog and pending state.
+- **Across screens.** Keep a device theme in its app-wide capability, including
+  the existing first-paint theme script. If the user needs to track or cancel an
+  upload after navigating away, give the upload an app-lifetime owner in
+  `src/lib`. Persistence across reload is a separate requirement.
 
-type RequestDraftState = {
-	draft: RequestDraft;
-	updateDraft(patch: Partial<RequestDraft>): void;
-	reset(): void;
-};
-
-export const initialState = { draft: emptyRequestDraft };
-
-export const useRequestDraftStore = create<RequestDraftState>()((set) => ({
-	...initialState,
-	updateDraft: (patch) => set((state) => ({ draft: { ...state.draft, ...patch } })),
-	reset: () => set(initialState),
-}));
-```
-
-- **Global by default.** One store per concern, created at module level in the
-  capability that owns it (`lib/theme`).
-- **A store that holds user data exports `initialState` and a `reset` action.** Tests
-  and identity changes reset it to a known state.
-- **Actions are thin.** They set state or call a service. Branching and domain
-  decisions belong in services, and remote results belong in Query.
-- **Components subscribe with selectors** (`useThemeStore((state) => state.theme)`),
-  never the whole store.
-- **Stores call service getters** from `~/services` inside the action that needs one.
-  Services never import stores.
-- **Don't move a local workflow into a store** just to empty a component.
+Subscribe with selectors. Supply a route store with the operations it needs for
+its subject when creating it. A fresh store per test lets a test exercise its
+actions with plain functions.
 
 ## Cross-store coordination
 
-Stores may read each other at action time; they never write to or subscribe to each
-other. Coordination that spans stores lives in a hook.
+The following guidance applies to distinct app-lifetime stores. A hook can read
+each store and coordinate their public actions. Capabilities within one project
+share its route store and can receive each other's actions at composition time.
 
 | Situation | Approach | Allowed |
 | --- | --- | --- |
@@ -244,23 +233,9 @@ other. Coordination that spans stores lives in a hook.
 | An action in store A calls store B's setter | — | No: hidden coupling, import cycles |
 | Store A subscribes to store B | — | No: the hardest coupling to trace |
 
-```ts
-// lib/use-start-request.ts
-export function useStartRequest() {
-	const reset = useRequestDraftStore((state) => state.reset);
-	const selectWorkspace = useWorkspaceStore((state) => state.select);
-
-	return (workspaceId: string) => {
-		selectWorkspace(workspaceId);
-		reset();
-	};
-}
-```
-
 - **`getState()` reads are one-time and non-reactive.** Use them inside actions and
   event handlers, never while rendering; use a selector there.
-- **Name coordinating hooks after the user's intent** (`useStartRequest`), not the
-  stores they touch.
+- **Name coordinating hooks after the user's intent** (for example, `useStartRequest`).
 
 ## Components and handlers
 
@@ -279,7 +254,7 @@ const { exportCsv } = useTaskActions(taskId);
 return <Button onPress={exportCsv}>Download CSV</Button>;
 ```
 
-- **No service imports in components.** Biome enforces this for every `.tsx` file
+- **No service imports in components.** the architecture checks enforce this for every application `.tsx` file
   except tests.
 - **Async actions with UI state use `useMutation`,** which provides pending and error
   state.
@@ -335,7 +310,8 @@ allows them.
 | --- | --- | --- |
 | Services | Call the factory with fake `Deps`; assert on the returned object | `ApiClient`, settings, and other services, typed as their types |
 | Query options | Through the route with `renderRoute` and a cleared `QueryClient` | `fetch`, or the service with `vi.spyOn(getXService(), ...)` |
-| Stores | Call actions and assert on `getState()`; `reset()` in `beforeEach` | Services with `vi.spyOn` |
+| Route stores | Create a fresh instance per subject. Start a write on A, switch to B, settle A, and assert B’s state and the refreshed project key | Subject-bound operations |
+| App-lifetime stores | Isolate app state between tests and assert changes through public actions | Services and browser adapters |
 | Action hooks | `renderHook`, call the returned handler, assert on the service call | The service with `vi.spyOn` |
 | Feature and coordinating hooks | Through the component that uses them, or `renderHook` | Services with `vi.spyOn`; reset stores |
 | Routes and components | Rendered behavior with `renderRoute`; handler logic is covered in its hook | `fetch`, or services with `vi.spyOn` |
@@ -374,7 +350,6 @@ Deviate only in these cases, with a short comment at the definition saying why.
 | Exception | When it's justified | Default it replaces |
 | --- | --- | --- |
 | Class instead of factory | Something requires a class: `instanceof` (`ApiError`), a `dispose()` lifecycle, many instances on a hot path | Factory function |
-| Context-scoped store | Several independent instances at once, such as one per open editor | Global module-level store |
 | Service created outside the composition root | Test files only | `src/services.ts` |
 | Browser effect in a store action | It only presents or persists the store's own state, as `lib/theme` sets the document class and localStorage | I/O in a service |
 

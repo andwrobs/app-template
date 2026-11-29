@@ -216,10 +216,43 @@ is uncovered code in the component while a hook's handler is covered with
   palette (closes and returns focus), calendar pick, and theme toggle all work;
   search Enter writes the URL. No console errors.
 
+## Documentation visuals — 2026-11-18
+
+On `docs/state-visual-guide`, added 17 Mermaid diagrams to the app-reference docs:
+a visual glossary for store, slice, command, transition/step, and port; sequences
+for command execution, unmount, subscription cleanup, routing, cache refresh, and
+viewer-scoped hydration; and maps of ownership, slice wiring, capabilities,
+Framework SPA boundaries, and persistence. The overview and glossary link the new
+reading path. Existing rules and every source-code listing are unchanged. Only
+Markdown files changed; no application source, dependencies, or starter docs changed.
+
+Validation used the existing dependencies with Node 23.7.0 and npm 10.9.2:
+
+| Check | Result |
+| --- | --- |
+| Mermaid syntax | All 17 final diagrams parse |
+| Browser rendering | All 17 rendered in neutral/light and dark themes; saved renders inspected. Final label shortening in Commands and horizontal layout within the glossary's slice boxes were syntax-checked only: the final browser rerender was declined during the interrupted session. |
+| Relative doc links | 117 checked; no missing files or anchors |
+| Source snippets | 65 in sync; every existing code fence outside diagrams unchanged |
+| app-reference `npm run check` | Snippet check, Data Mode typecheck, 9 tests in 5 files, Framework typecheck passed. Sandbox blocked the build's preview port; `npm run build --workspace app-reference-framework` then passed outside the sandbox. |
+| starter `npm test` | Biome, typecheck, 71 tests in 26 files passed. Sandbox blocked the build's preview port; `npm run build` then passed outside the sandbox. Existing chart-dimension and large-chunk warnings remain; sandbox build also reported an `EMFILE` watcher error. |
+| Maintainer tests | 5 passed |
+| Keep apps clean | No matches |
+| `git diff --check` | Passed |
+
+Architecture decisions left for the owner: the starter still documents global
+stores by default, while app-reference describes subject-scoped stores and slices.
+The existing observer-count rule for choosing a command slice is also unchanged.
+These visuals document the reference's current model rather than reconciling those
+policies. Next optional check: rerender the final layout tweaks when browser
+execution is authorized; the temporary checker was at
+`/private/tmp/template-docs-visual-check/render.mjs`.
+
 ## Completed
 
 | Work | Result | Evidence |
 | --- | --- | --- |
+| Documentation visuals | Visual glossary and 17 diagrams for the reference architecture, execution, and lifetime; architecture and source preserved | Documentation visuals section above |
 | Components and handlers | Handler rules, lint for component service imports and inline handlers, every app handler moved into a tested hook | Section above |
 | Services and state docs | Parity with the owner's architecture doc and skill in `docs/services-and-state.md` | Section above |
 | Service layering | Layered services with one composition root, Biome rules, docs, and new-route steps; examples migrated | Section above |
@@ -238,6 +271,30 @@ is uncovered code in the component while a hook's handler is covered with
 | MAINT-01 Upstream report | `maintainers/check-upstream.mjs` and the "Starter upstream report" scheduled task (1st of the month, 09:00, new worktree and branch, never pushes) | 5 tests, one live report |
 | Starter/app split | Starter tracking moved to `maintainers/` and the `template-*` skills. Apps get `AGENTS.md`, `README.md`, and three docs. `docs/README.md` removed. Markdown cut from 8,227 to 5,848 words (app-inherited docs: 3,728 to 2,444) with hedges removed. | Checks above |
 
+## Store lifetime decision — 2026-11-29
+
+Shared project UI state lives in a route store keyed by project ID. Theme and
+work whose progress must survive navigation have app lifetime. The starter's
+instructions, route skill and state guide now agree with the reference on that
+choice. The [alignment audit](reports/alignment-audit-2026-11-29.md) records
+the remaining decisions for a broader downstream review.
+
+Starter lint, types and 71 tests passed. The reference typechecks, 9 Data Mode
+tests, 3 Framework tests and 65 synchronized snippets passed. Both prerender
+builds completed with preview-port access. Both generator variants delivered
+the revised guide and route skill. The Keep apps clean check returned no
+matches. A temporary provider integration test confirmed that rerender retained
+A’s selection, switching to B created fresh state, and resolving A’s write
+invalidated only A’s query key and preserved B’s selection and request state.
+
+## Architecture handoff export — 2026-11-29
+
+[START-HERE.md](../START-HERE.md) is the entry point for an audit in another
+checkout. The maintainer exporter builds the ignored transfer ZIP on demand.
+Its freshness check compares the packaged paths, contents, modes and base
+revision with the current checkout. The maintainer suite covers local edits,
+new and removed source files, repeatable exports and a failed snippet check.
+
 ## Active
 
 None.
@@ -254,3 +311,20 @@ None.
 5. DEMO-04, then MAINT-03 and API-01.
 
 Install Node 24 locally (`nvm install 24`) so checks run on the preferred runtime.
+
+## Architecture alignment verification
+
+The reference and starter now agree on keyed project stores, late writes, JSX
+callback attributes, TSX service imports, and validation at external boundaries.
+The [enforcement guide](../references/app-reference/docs/state/enforcement-and-review.md)
+distinguishes executable checks from review. Service contracts are explicit.
+Pages and hooks can infer return types, and comments describe non-obvious contracts.
+
+Local checks used Node 23.7. The project-switch, details focus return, sign-in
+submission, malformed responses, preference migration and safe return path are
+covered in the 19 Data Mode tests. Three Framework handler tests passed and 67
+source listings matched. The starter and reference production builds passed.
+Full and bare generated apps passed their checks through unit tests. Their final
+prerender steps were blocked by local port restrictions. The verification workflow
+now runs both generated variants with Node 24. Hosted CI and browser journeys
+were not run for this change. Archive retry is demonstrated at store level.
