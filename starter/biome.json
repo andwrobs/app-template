@@ -39,6 +39,7 @@
 						"style": "type"
 					}
 				},
+				"noEnum": "error",
 				"noDefaultExport": "error"
 			}
 		}

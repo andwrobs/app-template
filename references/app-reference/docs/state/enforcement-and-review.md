@@ -2,148 +2,32 @@
 
 Part of the [app reference](../README.md).
 
-Rules that live only in prose drift. Enforce what a tool can see, and ask the rest
-in review.
+## What runs in verification
 
-The `src/**` examples below target the Data Mode app and its Query ownership
-policy. Apply matching ownership rules to a Framework app's `appDirectory`, but
-keep its configuration and native route exports distinct
-([Framework Mode routing](../framework-routing.md)).
+Run `npm run check` in the reference or `npm test` in a generated app. Both run
+Biome and a TypeScript syntax check before the production build.
 
-## What lint enforces
+| Check | Scope |
+| --- | --- |
+| Biome | Checks filenames, named exports with Framework exceptions, type definitions, explicit `any`, non-null assertions and enums in configured sources. In application TSX, pass functions used as JSX attributes by reference. The callback check covers event handlers, render props and provider factories. A library render function passed as a child has a different syntax. |
+| Import boundaries | Resolves relative and `~/` paths in literal imports, type imports, re-exports and literal dynamic imports. Checks route privacy, UI dependencies, service module imports, service getters in TSX, and configuration-only Router imports. Route registries can compose route modules and route lists. |
+| Store boundaries | Checks route imports of Zustand's bound store creator, direct Query and service dependencies in route stores and slices, sibling slice imports and common explicit DOM/ref types. |
+| Reference browser adapters | Checks storage and media-query identifiers in both reference source trees. Storage belongs in preferences and media queries in the media adapter. The settings store is private to preferences. |
 
-With Biome, each rule is an override on a path. Give every message the fix, not
-only the prohibition.
+The source checker scans production TypeScript in `src`, plus `framework/src`
+in the reference. Its fixtures include permitted imports and violations from
+nested paths. Computed imports, inferred types and behavior still need review.
+Inspect the [reference configuration](../../biome.json) and
+[boundary checker](../../scripts/check-boundaries.mjs) for exact patterns.
 
-**Browser globals have one owner each.**
+## What review establishes
 
-```jsonc
-{
-	"includes": ["src/**", "!src/lib/preferences/**", "!src/lib/ui/media-query.ts"],
-	"linter": { "rules": { "style": { "noRestrictedGlobals": {
-		"level": "error",
-		"options": { "deniedGlobals": {
-			"localStorage": "Browser storage belongs to src/lib/preferences. Keep the value in a store persisted with persist/partialize over viewerStorage.",
-			"sessionStorage": "Browser storage belongs to src/lib/preferences. Keep the value in a store persisted with persist/partialize over viewerStorage.",
-			"matchMedia": "Media queries go through ~/lib/ui/media-query: useMediaQuery in a component, a port in a route store."
-		} }
-	} } } }
-}
-```
-
-`src/lib/preferences` still may not call `matchMedia`, and `media-query.ts` may not
-touch storage; add a second override for each if you want that exact.
-
-**No global stores under routes.**
-
-```jsonc
-{
-	"includes": ["src/routes/**"],
-	"linter": { "rules": { "style": { "noRestrictedImports": {
-		"level": "error",
-		"options": { "paths": {
-			"zustand": {
-				"importNames": ["create"],
-				"message": "A route store is built with createStore from zustand/vanilla inside createXStore(deps) and provided with ~/lib/route-store. Only stores that outlive every screen use create, and they live in src/lib."
-			}
-		} }
-	} } } }
-}
-```
-
-**Route stores and slices take ports.**
-
-```jsonc
-{
-	"includes": ["src/routes/**/*.store.ts", "src/routes/**/*.slice.ts"],
-	"linter": { "rules": { "style": { "noRestrictedImports": {
-		"level": "error",
-		"options": { "patterns": [ {
-			"group": ["@tanstack/react-query", "~/services", "~/lib/query/**", "~/lib/ui/media-query", "~/lib/**/*.store"],
-			"message": "A route store or slice receives what it needs as a port in deps; the route's provider builds it."
-		} ] }
-	} } } }
-}
-```
-
-**A settings store is private.**
-
-```jsonc
-{
-	"includes": ["src/**", "!src/lib/preferences/**"],
-	"linter": { "rules": { "style": { "noRestrictedImports": {
-		"level": "error",
-		"options": { "patterns": [ {
-			"group": ["~/lib/preferences/*.store"],
-			"message": "Import hooks and ports from ~/lib/preferences/settings."
-		} ] }
-	} } } }
-}
-```
-
-**This Data Mode reference keeps data and writes in Query and command slices.**
-
-This restriction enforces an application choice. Framework `loaderData`, actions
-and fetchers are valid APIs; do not prohibit them merely because this reference
-chooses Query. When retaining Query in Framework Mode, review that each record
-has one owner and that browser cache warming uses `clientLoader`.
-
-```jsonc
-{
-	"includes": ["src/**"],
-	"linter": { "rules": { "style": { "noRestrictedImports": {
-		"level": "error",
-		"options": { "paths": {
-			"react-router": {
-				"importNames": ["useLoaderData", "useActionData", "useFetcher", "useSubmit", "useParams"],
-				"message": "Loaders return nothing and writes are mutations or command slices. Read data with the query options the loader warmed; a page receives its params as a prop."
-			}
-		} }
-	} } } }
-}
-```
-
-**Imports point one way.** `src/lib/**` may not import `~/routes/**`; no file
-imports another route's `lib/` or role files; `src/lib/ui/**` may not import the router,
-Query, Zustand or other `~/lib` code; only `src/services.ts` and tests may import
-a `*.service` module. Each is a `noRestrictedImports` pattern on the matching
-path.
-
-Check the option names against the Biome version you install; they have changed
-between major versions. An override replaces a rule's options instead of merging
-them, so when two overrides configure `noRestrictedImports` for the same file,
-repeat the entries that should still apply.
-
-**Framework configuration stays outside runtime imports.** Allow
-`@react-router/dev/routes` in `routes.ts` only. Route modules, pages, providers
-and other runtime code must not import it. Permit the default exports required by Framework route
-modules, `root.tsx` and configuration files; keep named exports for ordinary app
-modules. A separate page imports its generated types from the registered
-`.route` module's `+types` entry, using `import type`.
-
-## What a test enforces
-
-Lint can't see everything. A small architecture test that reads source files with
-the TypeScript compiler API covers the rest:
-
-- `window.localStorage`, `globalThis.matchMedia` and similar member access to the
-  restricted globals, which a globals rule misses;
-- a `*.store.ts` or `*.slice.ts` that names a DOM element or React ref type
-  (`HTMLElement`, `Element`, `Node`, `RefObject`, …);
-- type-only imports of the modules a route store may not import, if your lint rule
-  allows `import type`.
-
-Keep three habits with it:
-
-- **A failing fixture per rule.** A file that breaks each rule, and a test that it
-  fails with the expected message. Otherwise a check can stop working unnoticed.
-- **Exceptions are a list with reasons**, in the test's own module, and adding one
-  is a design decision.
-- **An exception that no longer violates its rule fails the test**, so the list
-  can't outlive the code it excuses.
-
-These checks are syntactic. They don't see a DOM type that is inferred or reached
-through an alias. Review covers that.
+Trace one real route through its loader, cache, view and write. In the Data
+Mode example the loader warms Query. In Framework Mode the target can use
+native loader data, actions and fetchers. Verify which layer owns each record
+and how an interrupted write settles. See [Framework routing](../framework-routing.md).
+Review callback ownership even when a local function has been given a name
+and therefore passes the JSX syntax check.
 
 ## Reviewing a store change
 

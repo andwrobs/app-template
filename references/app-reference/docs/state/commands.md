@@ -14,6 +14,47 @@ whoever observes it.
 
 Choose by observers, not by size. Most writes are the first row.
 
+New to the terms? See [Command](../visual-glossary.md#command-a-write-the-user-asks-the-server-to-carry-out)
+and [Transition and step](../visual-glossary.md#transition-and-step-a-decision-expressed-as-data).
+
+## One confirmation, from click to reply
+
+This is the command-slice path. The dialog is already open and the task IDs have
+been chosen. Time runs down the diagram; `sendArchive` includes the service call
+and the cache refresh supplied by the provider.
+
+```mermaid
+sequenceDiagram
+    participant ui as Dialog
+    participant slice as Archive slice
+    participant rules as Pure transitions
+    participant port as sendArchive port
+    ui->>slice: confirm()
+    slice->>rules: confirmArchive(current state, new key)
+    rules-->>slice: step: next state and send intent
+    slice->>slice: set(next) with request sending
+    slice->>port: sendArchive(intent)
+    port-->>slice: settled result after cache refresh
+    slice->>rules: finishArchive(current state, sent intent, result)
+    rules-->>slice: next state if awaited, plus archived IDs
+    opt Archived IDs returned
+        slice->>slice: archived(ids) callback removes them from selection
+    end
+    opt Awaited reply
+        slice->>slice: set(next)
+    end
+```
+
+The transition returns data. The slice executes the effect explicitly in the same
+action that applies the new state; no effect watches `sending` to trigger a
+request. While the promise is pending, consumers can render the sending state.
+When it settles, the slice reads the **current** state again before applying the
+reply. The port's server and cache work is expanded in
+[Server data](../server-data.md#who-refreshes-the-cache).
+
+A transition that returns no step does neither a state update nor a request.
+Closing the dialog updates its visibility without sending another request.
+
 ## One observer: a mutation
 
 Query owns the request state. Mutation hooks live in the domain's `.mutations.ts`,
@@ -24,7 +65,7 @@ beside its `.queries.ts`, and each one refreshes what its write changed.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getTaskService } from "~/services";
 import { taskKeys } from "./tasks.queries";
-import type { Task, TaskOrder } from "./tasks.service";
+import type { Task, TaskOrder } from "./tasks";
 
 /** Renames a task, then refreshes every list and detail in its project. */
 export function useRenameTask(projectId: string) {
@@ -73,7 +114,7 @@ import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
 import { classifyFailure } from "~/lib/api/api-error";
 import { useRenameTask } from "~/lib/tasks/tasks.mutations";
-import type { Task } from "~/lib/tasks/tasks.service";
+import type { Task } from "~/lib/tasks/tasks";
 
 const schema = z.object({ name: z.string().trim().min(1, "Give the task a name.") });
 
@@ -284,6 +325,35 @@ What makes this hold up:
   flight or uncertain there. The request still completes and the port still
   refreshes the cache. If losing that is unacceptable, the command outlives the
   screen and belongs in the third row.
+
+## Leaving the screen during a request
+
+Here the user leaves project A for project B before Archive settles. These are
+separate store instances. The existing Archive implementation does not abort the
+issued request when the provider unmounts.
+
+```mermaid
+sequenceDiagram
+    participant screen as Provider
+    participant oldStore as A's store
+    participant port as sendArchive
+    participant cache as Query cache
+    participant newStore as B's store
+    oldStore->>port: Send Archive
+    screen->>oldStore: Unmount A and unsubscribe
+    screen->>newStore: Mount B with fresh state
+    port->>cache: Invalidate A's queries
+    port-->>oldStore: Return settled result
+    oldStore->>oldStore: Apply result to A only
+```
+
+The completion still belongs to A; nothing redirects it to B's store. A's UI has
+unsubscribed, so that old state is no longer displayed. The pending callback can
+retain the old store until it finishes; once no references retain it, the store
+can be collected. This is different from
+[subscription cleanup](environment-and-focus.md#subscription-lifetime), which
+explicitly stops listeners on unmount. Matching reply keys still determines which
+reply can change request state within a store.
 
 ## Beyond the screen: an app-lifetime owner
 

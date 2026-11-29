@@ -32,7 +32,7 @@ src/lib/<thing>/             # the domain, if it loads data
 Role files sit at the route root; everything else goes in `lib/`, flat until a part
 has several files. kebab-case file names, named exports, `type` not `interface`, no
 `index.ts` barrels. Import other features only through `src/lib`, never from another
-route's folder (Biome enforces this).
+route's folder (the architecture checks enforce this).
 
 ## Steps
 
@@ -104,7 +104,10 @@ route's folder (Biome enforces this).
    sort, and paging live in search params, and a search box that writes the URL uses
    `useSearchDraft` inside the owning feature. Keep schema/defaults colocated.
    Views call actions such as `resetRequest` instead of sequencing form and mutation
-   resets. Stores are for shared client state, not a default extraction target.
+   resets. If several features share state belonging to one project, key the
+   route store provider by project ID. Check a same-project rerender, a switch
+   from A to B, and a late reply for A. Theme and work whose progress follows the
+   user across screens have app lifetime. See [store lifetimes](../../../docs/services-and-state.md#stores).
 6. **Tests** sit beside the code. `renderRoute` from `test-utils/render-route.tsx`
    takes route objects (`{ path, Component, loader: clientLoader, meta,
    ErrorBoundary }`); pass the shared `queryClient` when the loader uses it, and

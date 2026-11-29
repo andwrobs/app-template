@@ -23,8 +23,12 @@ actions. Query owns remote state: caching, freshness, deduplication, and invalid
   whose `kind` is `network`, `http`, or `invalid-response`; aborts pass through.
   Don't cancel shared keys when leaving a route, because another consumer may need
   them.
-- With auth, put the user scope in query keys, and cancel and clear those queries when
-  the identity changes. Reset stores that hold user data at the same time.
+- Keep each signed-in viewer's data isolated. A full document navigation at
+  sign-in or sign-out creates a fresh runtime and Query client. If the app
+  instead switches viewers in place, scope keys by viewer, dispose of the
+  old viewer's state and isolate late replies. Switching projects within the
+  same session uses the [route store lifetime](services-and-state.md#stores).
+
 
 ## Forms
 
@@ -43,7 +47,10 @@ validation, and submission.
 - Handle schema transforms at submit. Parsed output doesn't replace field values.
 - Have one submission owner: a Query mutation whose `mutationFn` calls a service, or a
   `clientAction` through a fetcher when route semantics matter. Block duplicate submits, show failures, and invalidate
-  the affected queries on success. Router revalidation doesn't invalidate fresh Query
+  the affected queries on settlement when a write may have reached the server.
+  A lost or unreadable reply leaves the outcome uncertain. Reconcile with a
+  fresh read before retrying, or reuse an idempotency key the server supports.
+  Router revalidation doesn't invalidate fresh Query
   data.
 - Keep parse-submit-success-reset and explicit reset/retry behavior in the form
   feature's hook. Field layout belongs in its view. Keep the schema and defaults

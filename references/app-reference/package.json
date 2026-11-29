@@ -2,16 +2,21 @@
   "name": "app-reference",
   "private": true,
   "type": "module",
-  "workspaces": ["framework"],
-  "engines": { "node": ">=22.22.0" },
+  "workspaces": [
+    "framework"
+  ],
+  "engines": {
+    "node": ">=22.22.0"
+  },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",
     "test": "vitest run",
     "docs:sync": "python3 sync-docs.py",
     "docs:check": "python3 sync-docs.py --check",
     "check:data": "npm run typecheck && npm test",
-    "check:framework": "npm run typecheck --workspace app-reference-framework && npm run build --workspace app-reference-framework",
-    "check": "npm run docs:check && npm run check:data && npm run check:framework",
+    "check:framework": "npm run typecheck --workspace app-reference-framework && npm test --workspace app-reference-framework && npm run build --workspace app-reference-framework",
+    "lint": "biome lint src framework/src && node --preserve-symlinks-main scripts/check-boundaries.mjs --reference",
+    "check": "npm run docs:check && npm run lint && npm run check:data && npm run check:framework",
     "archive": "python3 scripts/package-reference.py"
   },
   "dependencies": {
@@ -24,6 +29,7 @@
     "zustand": "5.0.14"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.4.16",
     "@testing-library/dom": "10.4.1",
     "@testing-library/react": "16.3.2",
     "@types/node": "25.9.1",

@@ -16,19 +16,29 @@ is no session store.
 
 ```ts
 // src/lib/session/session.service.ts
+import { z } from "zod";
 import type { ApiClient } from "~/lib/api/api-client";
 
-export type Session = { viewerId: string; name: string };
+const sessionSchema = z.object({ viewerId: z.string(), name: z.string() });
+export type Session = z.infer<typeof sessionSchema>;
 
-export function createSessionService({ request }: ApiClient) {
+/** Session operations available to guards and account actions. */
+export type SessionService = {
+	current(signal?: AbortSignal): Promise<Session>;
+	signIn(credentials: { email: string; password: string }): Promise<Session>;
+	signOut(): Promise<void>;
+};
+
+/** Binds session operations to the shared HTTP boundary. */
+export function createSessionService({ request }: ApiClient): SessionService {
 	return {
-		current: (signal?: AbortSignal) => request<Session>("/api/session", { signal }),
-		signIn: (credentials: { email: string; password: string }) =>
-			request<Session>("/api/session", {
+		current: (signal) => request("/api/session", sessionSchema, { signal }),
+		signIn: (credentials) =>
+			request("/api/session", sessionSchema, {
 				method: "POST",
 				body: JSON.stringify(credentials),
 			}),
-		signOut: () => request<void>("/api/session", { method: "DELETE" }),
+		signOut: () => request("/api/session", z.void(), { method: "DELETE" }),
 	};
 }
 ```
@@ -111,7 +121,15 @@ const channel =
 
 /** Only a path on this site: never a full URL someone put in the query string. */
 export function safeReturnTo(value: string | null): string {
-	return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
+	if (!value?.startsWith("/") || value.startsWith("//")) return "/";
+	try {
+		const destination = new URL(value, window.location.origin);
+		if (destination.origin !== window.location.origin) return "/";
+		// Return the validated input so normalization cannot turn a pathname into an authority.
+		return value;
+	} catch {
+		return "/";
+	}
 }
 
 export function goToSignIn(returnTo?: string) {
@@ -150,24 +168,11 @@ Signing in is a page load too, so the app starts clean for whoever signed in:
 
 ```tsx
 // src/routes/sign-in/sign-in.page.tsx
-import { useMutation } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
-import { safeReturnTo } from "~/lib/session/sign-in-redirect";
-import { getSessionService } from "~/services";
+import { useSignIn } from "./lib/use-sign-in";
 
+/** Renders the sign-in form and its submission state. */
 export function SignInPage() {
-	const [search] = useSearchParams();
-	const signIn = useMutation({
-		mutationFn: getSessionService().signIn,
-		// A page load, so the app starts clean for whoever just signed in.
-		onSuccess: () => window.location.assign(safeReturnTo(search.get("returnTo"))),
-	});
-	function submit(form: FormData) {
-		signIn.mutate({
-			email: String(form.get("email")),
-			password: String(form.get("password")),
-		});
-	}
+	const { submit, isPending, isError } = useSignIn();
 	return (
 		<main>
 			<title>Sign in</title>
@@ -180,23 +185,68 @@ export function SignInPage() {
 					Password{" "}
 					<input autoComplete="current-password" name="password" required type="password" />
 				</label>
-				<button disabled={signIn.isPending} type="submit">
+				<button disabled={isPending} type="submit">
 					Sign in
 				</button>
-				{signIn.isError ? <p role="alert">That didn't work. Check both and try again.</p> : null}
+				{isError ? <p role="alert">That didn't work. Check both and try again.</p> : null}
 			</form>
 		</main>
 	);
 }
 ```
 
-`safeReturnTo` accepts only a path on this site. A full URL in `returnTo` would let
+The feature hook owns form submission and navigation:
+
+```ts
+// src/routes/sign-in/lib/use-sign-in.ts
+import { useMutation } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
+import { safeReturnTo } from "~/lib/session/sign-in-redirect";
+import { getSessionService } from "~/services";
+
+/** Owns sign-in submission and the return navigation. */
+export function useSignIn() {
+	const [search] = useSearchParams();
+	const signIn = useMutation({
+		mutationFn: getSessionService().signIn,
+		// A page load, so the app starts clean for whoever just signed in.
+		onSuccess: () => window.location.assign(safeReturnTo(search.get("returnTo"))),
+	});
+	function submit(form: FormData) {
+		signIn.mutate({
+			email: String(form.get("email")),
+			password: String(form.get("password")),
+		});
+	}
+	return { submit, isPending: signIn.isPending, isError: signIn.isError };
+}
+```
+
+`safeReturnTo` validates the destination against the browser's current origin. A full URL in `returnTo` would let
 a crafted link send someone to another site right after they sign in.
 
 ## What the browser remembers, per person
 
 Everything persisted goes through one storage adapter, and every key it writes
 ends in the viewer's id.
+
+```mermaid
+sequenceDiagram
+    participant guard as Session guard
+    participant adapter as Viewer storage adapter
+    participant store as Persisted store
+    participant storage as Browser storage
+    guard->>adapter: setViewer(viewer.id)
+    adapter->>store: Notify viewer is known
+    store->>adapter: Rehydrate through persist
+    adapter->>storage: Read store key with viewer ID
+    storage-->>adapter: This viewer's saved values, if present
+    adapter-->>store: Restore persisted fields
+```
+
+Until the viewer is known, reads are empty and writes are dropped. Navigation
+within the app and a session-ending page load have different lifetimes; see
+[Navigation and reload](state/app-state-and-persistence.md#navigation-and-reload).
 
 ```ts
 // src/lib/preferences/viewer-storage.ts

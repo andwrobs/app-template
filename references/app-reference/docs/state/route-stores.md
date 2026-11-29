@@ -8,14 +8,45 @@ one capability must change another's.
 
 See [State](README.md) for where it sits among the other owners.
 
+For the shapes before the implementation, see
+[Store](../visual-glossary.md#store-state-and-the-actions-that-change-it) and
+[Slice](../visual-glossary.md#slice-one-capabilitys-part-of-that-store).
+
+## How the slices connect
+
+The project store wires these callbacks when it creates the slices. The arrows
+show calls through supplied functions, not imports between slices.
+
+```mermaid
+flowchart TB
+    provider["Project provider"]
+    send["sendArchive: service call and cache refresh"]
+    subgraph projectStore["One project store"]
+        details["Details slice"]
+        archive["Archive slice"]
+        selection["Selection slice"]
+        details -->|"startArchive(ids) calls archive.start"| archive
+        archive -->|"archived(ids) calls selection.remove"| selection
+    end
+    provider -.->|"supplies"| send
+    archive -->|"calls sendArchive(intent)"| send
+```
+
+Details owns the user's Archive intent when it starts in the panel. Archive owns
+the dialog and request. Selection owns removal of the archived IDs from the
+selection. Each slice changes its own state; the store connects their public
+actions. The provider also supplies settings, layout, and the key generator,
+omitted here to keep the callback relationships visible.
+
 ## Lifetime: keyed by the subject
 
 The store is created when its provider mounts and dropped when it unmounts. The
 route keys the provider by the subject's id, so React unmounts everything under it
-and mounts it again when the subject changes:
+and mounts it again when the subject changes. Here `initializeProjectStore`
+is a lazy factory bound to the current project's dependencies.
 
 ```tsx
-<ProjectStoreProvider key={projectId} create={() => createProjectStore(deps)}>
+<ProjectStoreProvider key={projectId} create={initializeProjectStore}>
 ```
 
 This is the whole lifetime model, and it removes three things that otherwise grow:
@@ -24,8 +55,9 @@ This is the whole lifetime model, and it removes three things that otherwise gro
   step with every new piece of state, and tests never clean up a shared store.
 - **No subject ids in state.** A selection doesn't record which project it belongs
   to, because the store it lives in belongs to one project.
-- **No guards against late replies.** A reply that arrives after its store is gone
-  changes a store nobody reads.
+- **Replies stay with their subject.** An issued write may complete after unmount.
+  Its callback retains A’s store and refreshes A’s query keys while B uses its
+  own store. Within A, the command still checks which request it is awaiting.
 
 The cost is deliberate: component state, scroll position and an open drawer under
 the provider start again with each subject. That is what a new subject means. Keep
@@ -90,7 +122,7 @@ type Project = ProjectState & {
 	start(): () => void;
 };
 
-/** What the screen needs from outside. `project.provider.tsx` builds it. */
+/** External operations bound by the route's store initializer. */
 export type ProjectDeps = Pick<DetailsDeps, "dockedOpen" | "layout"> &
 	Pick<ArchiveDeps, "sendArchive" | "newKey">;
 
@@ -151,9 +183,15 @@ The shape is always the same:
 A component reads with a selector and acts through its capability's actions:
 
 ```tsx
-const selected = useProjectStore((project) => project.selection.ids);
-const { archive } = useProjectActions(); // never re-renders
-<Button onPress={() => archive.start([...selected])}>Archive</Button>
+function useStartArchive() {
+	const selected = useProjectStore((project) => project.selection.ids);
+	const { archive } = useProjectActions();
+	return () => archive.start([...selected]);
+}
+
+// Inside the consuming component
+const startArchive = useStartArchive();
+return <Button onPress={startArchive}>Archive</Button>;
 ```
 
 Select the smallest value you render. A selector that returns a new object or array
@@ -162,25 +200,48 @@ selector with `useShallow` from `zustand/react/shallow`.
 
 ## The provider builds the ports
 
-`<route>.provider.tsx` is the store's composition root: the only place that knows
-both what the store needs and who provides it. The page renders it around
-everything that reads the store.
+The provider owns the keyed mount. A route-private initializer binds the
+project's service, Query cache and browser ports. The page wraps the consumers
+with the provider.
 
 ```tsx
 // src/routes/project/project.provider.tsx
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { projectStoreInitializer } from "./lib/project-store-initializer";
+import { ProjectFocus, ProjectStoreProvider } from "./project.store";
+
+/**
+ * The store's composition root. One store and one focus scope per project:
+ * another project is another mount of everything inside.
+ */
+export function ProjectProvider({
+	projectId,
+	children,
+}: {
+	projectId: string;
+	children: ReactNode;
+}) {
+	const initializeProjectStore = projectStoreInitializer(useQueryClient(), projectId);
+	return (
+		<ProjectStoreProvider key={projectId} create={initializeProjectStore}>
+			<ProjectFocus.Provider>{children}</ProjectFocus.Provider>
+		</ProjectStoreProvider>
+	);
+}
+```
+
+The initializer binds the project and defers store construction:
+
+```ts
+// src/routes/project/lib/project-store-initializer.ts
+import type { QueryClient } from "@tanstack/react-query";
 import { classifyFailure } from "~/lib/api/api-error";
 import { detailsOpen } from "~/lib/preferences/settings";
 import { taskKeys } from "~/lib/tasks/tasks.queries";
 import { matchesMedia, subscribeToMedia } from "~/lib/ui/media-query";
 import { getTaskService } from "~/services";
-import {
-	createProjectStore,
-	type ProjectDeps,
-	ProjectFocus,
-	ProjectStoreProvider,
-} from "./project.store";
+import { createProjectStore, type ProjectDeps } from "../project.store";
 
 const dockedLayout = "(min-width: 1100px)";
 
@@ -206,26 +267,9 @@ function projectDeps(queryClient: QueryClient, projectId: string): ProjectDeps {
 	};
 }
 
-/**
- * The store's composition root. One store and one focus scope per project:
- * another project is another mount of everything inside.
- */
-export function ProjectProvider({
-	projectId,
-	children,
-}: {
-	projectId: string;
-	children: ReactNode;
-}) {
-	const queryClient = useQueryClient();
-	return (
-		<ProjectStoreProvider
-			key={projectId}
-			create={() => createProjectStore(projectDeps(queryClient, projectId))}
-		>
-			<ProjectFocus.Provider>{children}</ProjectFocus.Provider>
-		</ProjectStoreProvider>
-	);
+/** Binds one project's ports while deferring store construction until mount. */
+export function projectStoreInitializer(queryClient: QueryClient, projectId: string): () => ReturnType<typeof createProjectStore> {
+	return () => createProjectStore(projectDeps(queryClient, projectId));
 }
 ```
 
@@ -452,7 +496,7 @@ screen state and to the setting's owner for the setting:
 
 ```ts
 // src/routes/project/lib/details/use-details.ts
-import { useEffect } from "react";
+import { type MouseEvent, useEffect } from "react";
 import { useDetailsOpen } from "~/lib/preferences/settings";
 import { ProjectFocus, useProjectActions, useProjectStore } from "../../project.store";
 
@@ -467,8 +511,8 @@ export function useDetails() {
 		docked,
 		open: docked ? dockedOpen : drawerOpen,
 		/** Whatever was pressed is where focus comes back to. */
-		toggle(trigger: HTMLElement) {
-			focus.remember("detailsOpener", trigger);
+		toggle(event: MouseEvent<HTMLButtonElement>) {
+			focus.remember("detailsOpener", event.currentTarget);
 			details.toggle();
 		},
 		close: details.close,
@@ -580,6 +624,7 @@ export function sliceScopes<State extends object>(
 			get: () => get()[key],
 			set(next, action) {
 				if (Object.is(get()[key], next)) return;
+				// The scope ties next to this key, which the computed property type loses.
 				set({ [key]: next } as unknown as Partial<State>, false, `${key}/${action}`);
 			},
 		};

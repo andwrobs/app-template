@@ -7,6 +7,33 @@ environment is (breakpoints, pointer type) and where focus should go next.
 
 ## Environment
 
+### Subscription lifetime
+
+The details slice follows breakpoint changes while its provider is mounted. This
+sequence shows the existing `start` / cleanup contract; it is separate from a
+command's pending promise.
+
+```mermaid
+sequenceDiagram
+    participant provider as Provider effect
+    participant store as Store and details slice
+    participant adapter as Media-query adapter
+    provider->>store: start()
+    store->>adapter: onDockedChange(listener)
+    adapter-->>store: unsubscribe function
+    store-->>provider: combined cleanup function
+    adapter->>store: Breakpoint changes
+    store->>store: Apply changeLayout transition
+    provider->>store: Cleanup on unmount
+    store->>adapter: Call unsubscribe
+```
+
+The creator reads the initial layout without subscribing. The provider effect
+starts subscriptions and owns the returned cleanup. An issued Archive request
+has a different [lifetime](commands.md#leaving-the-screen-during-a-request).
+
+### Reading and following the environment
+
 One module calls `matchMedia`. Everything else asks it.
 
 ```ts

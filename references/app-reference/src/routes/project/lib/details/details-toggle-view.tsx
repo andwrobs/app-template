@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { MouseEventHandler, Ref } from "react";
 
 /** A view: renders what it is given and says what the user did. No hooks into the app. */
 export function DetailsToggleView({
@@ -7,13 +7,13 @@ export function DetailsToggleView({
 	ref,
 }: {
 	open: boolean;
-	onToggle(trigger: HTMLElement): void;
+	onToggle: MouseEventHandler<HTMLButtonElement>;
 	ref: Ref<HTMLButtonElement>;
 }) {
 	return (
 		<button
 			aria-pressed={open}
-			onClick={(event) => onToggle(event.currentTarget)}
+			onClick={onToggle}
 			ref={ref}
 			type="button"
 		>

@@ -27,8 +27,8 @@ npm run check
 npm run dev --workspace app-reference-framework
 ```
 
-`check` verifies source snippets, typechecks and tests the Data Mode example,
-then generates Framework route types, typechecks, and builds the SPA. The
+`check` verifies source snippets, checks architecture boundaries, typechecks and tests the Data Mode example,
+then generates Framework route types, typechecks, runs the Framework handler tests, and builds the SPA. The
 [testing guide](docs/testing.md) describes what each check establishes.
 
 ## Keep the ZIP current

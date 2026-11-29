@@ -15,6 +15,7 @@ panel and an Archive command.
 | Page | Covers |
 | --- | --- |
 | This page | Who owns what, how to place new state, the rules in one list |
+| [Visual glossary](../visual-glossary.md) | Pictures of the store, slice, command, transition, and port |
 | [Route stores](route-stores.md) | A screen's shared state: the store, slices, ports, and the kit that builds them |
 | [Commands](commands.md) | Writes: mutations, command slices, and work that outlives the screen |
 | [App state and persistence](app-state-and-persistence.md) | App-lifetime stores, settings, device memory, the storage adapter |
@@ -47,6 +48,29 @@ describes: the project a project page shows. A screen with no subject (a setting
 page) describes the route itself.
 
 ## Where does this state go?
+
+The main owners at a glance; the ordered questions below resolve overlapping
+cases. These boxes describe ownership, not a pipeline or copies between owners.
+
+```mermaid
+flowchart LR
+    state["A piece of state"]
+    query["Server data: Query"]
+    url["Back, reload, shared links: URL"]
+    form["Form draft and validation: Form"]
+    local["One component: component state"]
+    shared["Shared screen state: route store"]
+    app["Work across screens: app-lifetime owner"]
+    state -->|"held by the server"| query
+    state -->|"restored by navigation"| url
+    state -->|"edited in a form"| form
+    state -->|"read only here"| local
+    state -->|"coordinated within one subject"| shared
+    state -->|"must survive leaving the screen"| app
+```
+
+Request progress, settings, and device memory have more specific placement rules
+in the questions below. A store does not replace Query, the URL, or Form.
 
 Ask in order. The first yes is the answer.
 
@@ -121,7 +145,7 @@ src/
       project.page.tsx              # the screen
       project.queries.ts            # query options
       project.store.ts              # types, createProjectStore(deps), context, focus scope
-      project.provider.tsx          # builds the store's ports and provides it
+      project.provider.tsx          # binds the initializer and provides the store
       project.store.test.ts
       lib/
         selection/selection.slice.ts

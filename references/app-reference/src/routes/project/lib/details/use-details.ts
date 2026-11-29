@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { type MouseEvent, useEffect } from "react";
 import { useDetailsOpen } from "~/lib/preferences/settings";
 import { ProjectFocus, useProjectActions, useProjectStore } from "../../project.store";
 
@@ -13,8 +13,8 @@ export function useDetails() {
 		docked,
 		open: docked ? dockedOpen : drawerOpen,
 		/** Whatever was pressed is where focus comes back to. */
-		toggle(trigger: HTMLElement) {
-			focus.remember("detailsOpener", trigger);
+		toggle(event: MouseEvent<HTMLButtonElement>) {
+			focus.remember("detailsOpener", event.currentTarget);
 			details.toggle();
 		},
 		close: details.close,

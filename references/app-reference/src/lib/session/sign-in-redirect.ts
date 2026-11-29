@@ -7,7 +7,15 @@ const channel =
 
 /** Only a path on this site: never a full URL someone put in the query string. */
 export function safeReturnTo(value: string | null): string {
-	return value?.startsWith("/") && !value.startsWith("//") ? value : "/";
+	if (!value?.startsWith("/") || value.startsWith("//")) return "/";
+	try {
+		const destination = new URL(value, window.location.origin);
+		if (destination.origin !== window.location.origin) return "/";
+		// Return the validated input so normalization cannot turn a pathname into an authority.
+		return value;
+	} catch {
+		return "/";
+	}
 }
 
 export function goToSignIn(returnTo?: string) {

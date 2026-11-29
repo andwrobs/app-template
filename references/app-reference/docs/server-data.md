@@ -23,6 +23,7 @@ throws one error type.
 
 ```ts
 // src/lib/api/api-client.ts
+import type { z } from "zod";
 import { ApiError } from "./api-error";
 
 /**
@@ -30,7 +31,7 @@ import { ApiError } from "./api-error";
  * an abort passes through. A generated client can replace this as long as it
  * keeps that contract.
  */
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}): Promise<T> {
 	let response: Response;
 	try {
 		response = await fetch(path, {
@@ -43,10 +44,11 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 		throw new ApiError("network", undefined, { cause });
 	}
 	if (!response.ok) throw new ApiError("http", response.status);
-	if (response.status === 204) return undefined as T;
 	try {
-		return (await response.json()) as T;
+		const body: unknown = response.status === 204 ? undefined : await response.json();
+		return schema.parse(body);
 	} catch (cause) {
+		if (init.signal?.aborted) throw cause;
 		throw new ApiError("invalid-response", response.status, { cause });
 	}
 }
@@ -63,35 +65,39 @@ from the client so a test can pass a fake.
 ```ts
 // src/lib/tasks/tasks.service.ts
 import type { ApiClient } from "~/lib/api/api-client";
+import { archiveReplySchema, taskListSchema, taskSchema, type Task, type TaskOrder } from "./tasks";
 
-export type Task = { id: string; name: string; starred: boolean };
-export type TaskOrder = "name" | "due";
+/** Task operations available to query and command owners. */
+export type TaskService = {
+	list(projectId: string, order: TaskOrder, signal?: AbortSignal): Promise<Task[]>;
+	rename(input: { taskId: string; name: string }): Promise<Task>;
+	star(input: { taskId: string; starred: boolean }): Promise<Task>;
+	archive(intent: { key: string; taskIds: readonly string[] }): Promise<{ archived: string[] }>;
+};
 
 /** Stateless: every function is one API call. Knows nothing about Query or stores. */
-export function createTaskService({ request }: ApiClient) {
+export function createTaskService({ request }: ApiClient): TaskService {
 	return {
-		list: (projectId: string, order: TaskOrder, signal?: AbortSignal) =>
-			request<Task[]>(`/api/projects/${projectId}/tasks?order=${order}`, { signal }),
-		rename: (input: { taskId: string; name: string }) =>
-			request<Task>(`/api/tasks/${input.taskId}`, {
+		list: (projectId, order, signal) =>
+			request(`/api/projects/${projectId}/tasks?order=${order}`, taskListSchema, { signal }),
+		rename: (input) =>
+			request(`/api/tasks/${input.taskId}`, taskSchema, {
 				method: "PATCH",
 				body: JSON.stringify({ name: input.name }),
 			}),
-		star: (input: { taskId: string; starred: boolean }) =>
-			request<Task>(`/api/tasks/${input.taskId}`, {
+		star: (input) =>
+			request(`/api/tasks/${input.taskId}`, taskSchema, {
 				method: "PATCH",
 				body: JSON.stringify({ starred: input.starred }),
 			}),
-		archive: (intent: { key: string; taskIds: readonly string[] }) =>
-			request<{ archived: string[] }>("/api/tasks/archive", {
+		archive: (intent) =>
+			request("/api/tasks/archive", archiveReplySchema, {
 				method: "POST",
 				headers: { "Idempotency-Key": intent.key },
 				body: JSON.stringify({ taskIds: intent.taskIds }),
 			}),
 	};
 }
-
-export type TaskService = ReturnType<typeof createTaskService>;
 ```
 
 **The composition root** exports one getter per service. A getter builds its
@@ -165,7 +171,7 @@ export function classifyFailure(
 	error: unknown,
 ): { status: "failed"; reason: FailureReason } | { status: "uncertain" } {
 	const status = statusOf(error);
-	if (status === undefined || status >= 500) return { status: "uncertain" };
+	if (status === undefined || status < 400 || status >= 500) return { status: "uncertain" };
 	if (status === 400 || status === 422) return { status: "failed", reason: "invalid" };
 	if (status === 403) return { status: "failed", reason: "forbidden" };
 	if (status === 404) return { status: "failed", reason: "not-found" };
@@ -262,7 +268,7 @@ the domain's file under `src/lib`. Keys are never written inline.
 
 ```ts
 // src/lib/tasks/tasks.queries.ts
-import type { TaskOrder } from "./tasks.service";
+import type { TaskOrder } from "./tasks";
 
 /**
  * Every key for tasks, from broad to narrow. Invalidating a key refreshes
@@ -281,7 +287,7 @@ export const taskKeys = {
 // src/routes/project/project.queries.ts
 import { queryOptions } from "@tanstack/react-query";
 import { taskKeys } from "~/lib/tasks/tasks.queries";
-import type { TaskOrder } from "~/lib/tasks/tasks.service";
+import type { TaskOrder } from "~/lib/tasks/tasks";
 import { getTaskService } from "~/services";
 
 /** The project's tasks. The loader and the page both use it, so they share one cache entry. */
@@ -330,7 +336,7 @@ cache is refreshed after a write can be found by file name.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getTaskService } from "~/services";
 import { taskKeys } from "./tasks.queries";
-import type { Task, TaskOrder } from "./tasks.service";
+import type { Task, TaskOrder } from "./tasks";
 
 /** Renames a task, then refreshes every list and detail in its project. */
 export function useRenameTask(projectId: string) {
@@ -378,7 +384,7 @@ import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
 import { classifyFailure } from "~/lib/api/api-error";
 import { useRenameTask } from "~/lib/tasks/tasks.mutations";
-import type { Task } from "~/lib/tasks/tasks.service";
+import type { Task } from "~/lib/tasks/tasks";
 
 const schema = z.object({ name: z.string().trim().min(1, "Give the task a name.") });
 
@@ -421,6 +427,33 @@ navigation.
 
 Invalidate the broadest key the write could have changed. Refetching one list too
 many costs a request. Missing one shows the user something false.
+
+For Archive, the provider-supplied port owns both the write and invalidation. The
+diagram shows a successful write with an active task-list query; the same `finally`
+path invalidates after a failed or uncertain write.
+
+```mermaid
+sequenceDiagram
+    participant slice as Archive slice
+    participant port as sendArchive port
+    participant service as Service and API
+    participant cache as Query cache
+    participant ui as Task list
+    slice->>port: sendArchive(intent)
+    port->>service: archive(intent)
+    service-->>port: Archived task IDs
+    port->>cache: Invalidate project queries in finally
+    cache->>service: Refetch active task-list query
+    service-->>cache: Current tasks
+    cache-->>ui: Updated query data
+    cache-->>port: Invalidation settles
+    port-->>slice: done with archived IDs
+```
+
+The list reads server records from Query. The slice receives the command result
+to update its dialog, notice, and selection coordination; it does not store the
+refetched task list. Inactive queries are marked stale rather than all being
+immediately fetched.
 
 ### Optimistic updates
 

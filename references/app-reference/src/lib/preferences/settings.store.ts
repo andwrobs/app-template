@@ -1,14 +1,17 @@
+import { z } from "zod";
 import { create } from "zustand";
 import { createJSONStorage, devtools, persist } from "zustand/middleware";
 import { onStoredChange, onViewerChange, viewerStorage } from "./viewer-storage";
 
-export type TaskView = "list" | "board";
+const taskViewSchema = z.enum(["list", "board"]);
+const settingsSchema = z.object({
+	taskView: taskViewSchema.catch("list"),
+	detailsOpen: z.boolean().catch(false),
+});
+const legacySettings = z.object({ view: z.unknown().optional(), detailsOpen: z.unknown().optional() });
 
-export type SettingsState = {
-	taskView: TaskView;
-	/** The docked details column is open. */
-	detailsOpen: boolean;
-};
+export type TaskView = z.infer<typeof taskViewSchema>;
+export type SettingsState = z.infer<typeof settingsSchema>;
 
 export type SettingsActions = {
 	actions: {
@@ -43,20 +46,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
 				// Bump when the stored shape changes, and bring old values forward.
 				version: 2,
 				migrate: (persisted, version) => {
-					const stored = { ...(persisted as Record<string, unknown>) };
-					// v1 called it `view`.
-					if (version < 2) stored.taskView = stored.view;
-					return stored;
+					const legacy = legacySettings.safeParse(persisted);
+					if (version < 2 && legacy.success) {
+						return settingsSchema.parse({ ...legacy.data, taskView: legacy.data.view });
+					}
+					return settingsSchema.catch(initialState).parse(persisted);
 				},
-				// Stored text can be stale or edited: accept known values, default the rest.
-				merge: (persisted, current) => {
-					const stored = persisted as Partial<Record<keyof SettingsState, unknown>> | null;
-					return {
-						...current,
-						taskView: stored?.taskView === "board" ? "board" : "list",
-						detailsOpen: stored?.detailsOpen === true,
-					};
-				},
+				merge: (persisted, current) => ({
+					...current,
+					...settingsSchema.catch(initialState).parse(persisted),
+				}),
 			},
 		),
 		{ name: storageName, enabled: import.meta.env.DEV },

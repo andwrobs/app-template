@@ -1,5 +1,8 @@
 # Glossary
 
+For pictures of a store, slice, command, transition, and port, start with the
+[visual glossary](visual-glossary.md). The tables below are the quick lookup.
+
 The terms the [app reference](README.md) uses. Each has one meaning throughout.
 
 ## Ownership and lifetime
@@ -27,7 +30,7 @@ The terms the [app reference](README.md) uses. Each has one meaning throughout.
 | Page | The screen a route renders. `<route>.page.tsx` reads data and the URL and composes capabilities; Framework Mode pages can import `Route.ComponentProps` from their registered route module's `./+types/<route>.route`. |
 | Generated route types | Framework Mode's `Route` types for a registered module, produced from the route configuration and module exports during development or `react-router typegen`. |
 | Queries file | `<name>.queries.ts`: query keys and options. `.mutations.ts` holds the mutation hooks beside it. |
-| Provider file | `<route>.provider.tsx`: builds the route store's ports and provides the store, keyed by the subject. |
+| Provider file | `<route>.provider.tsx`: binds a route-private initializer and provides the store, keyed by the subject. |
 | Data Mode `load` | This reference's callback that warms the Query cache before the page renders and returns nothing. `defineRoute` adapts it to a React Router loader. |
 | Framework `clientLoader` | A native route export that loads in the browser. Under this reference's Query policy it warms the provider's shared browser cache and returns `null`. |
 | Framework `loader` | A native route export that runs on the server or during prerendering and returns loader data. Feeding its results into browser Query requires an explicit hydration path. |
@@ -49,7 +52,7 @@ The terms the [app reference](README.md) uses. Each has one meaning throughout.
 | --- | --- |
 | API client | The one module that calls `fetch`. It resolves to data or throws an `ApiError`. |
 | Service | A stateless set of functions, one per API call, built by a factory from the API client. |
-| Composition root | The one place something is built and handed out: `services.ts` for services, Data Mode `app.tsx` for the client and router, Framework `root.tsx` for root providers, `routes.ts` for the route tree, the route's provider file for a store's ports. |
+| Composition root | The one place something is built and handed out: `services.ts` for services, Data Mode `app.tsx` for the client and router, Framework `root.tsx` for root providers, `routes.ts` for the route tree, the route's initializer for a store's ports. |
 | Query options | A query's key and fetch function in one object, shared by the loader and every component that reads it. |
 | Query key | The array that names a cache entry. It includes everything that changes what the server returns. |
 | Key factory | The object that builds a domain's keys from broad to narrow, so a write can invalidate a prefix. |

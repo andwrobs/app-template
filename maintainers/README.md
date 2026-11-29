@@ -12,6 +12,8 @@ Root `AGENTS.md` applies here too. Starter work adds:
 - The [backlog](backlog/README.md) holds candidate work. Pick it up with `template-task`.
 - [Maintenance](maintenance.md) covers refreshes and releases. Use
   `template-maintenance`.
+- [Architecture handoff](../START-HERE.md) explains how to audit another app
+  from this checkout or export a current reference ZIP.
 - [Decision 0002](decisions/0002-distribution.md) covers the repository, license,
   releases, and `starter/bin/create-react-spa.mjs`. The [changelog](CHANGELOG.md) lists
   releases.

@@ -10,7 +10,10 @@ Zod 4 and TypeScript in strict mode. The main `src/` example uses Data Mode
 (`createBrowserRouter`). The [Framework SPA variant](../framework/README.md)
 uses the Vite plugin, native route modules, and generated types. One
 example runs throughout: a project page at `projects/:projectId` that lists tasks,
-with a selection, a details panel and an Archive command. Its source is under
+with a details toggle. The project store demonstrates selection, details and
+Archive coordination. Store tests exercise retry and late completion. The
+mounted page shows the task list and toggle. The dialog flows in the guides
+illustrate consumers of those store actions. Its source is under
 `src/` beside these pages, and every code block that starts with a file path is
 that file, kept in sync by `sync-docs.py`. See the [setup and checks](../README.md)
 for the commands that validate each mode.
@@ -19,6 +22,7 @@ for the commands that validate each mode.
 
 | Page | Covers |
 | --- | --- |
+| [Visual glossary](visual-glossary.md) | What a store, slice, command, transition, and port are, before following their execution |
 | [Data Mode routing](routing.md) | Route, page and queries files, the `defineRoute` helper, loading, search params, the session guard, errors, pending UI, focus |
 | [Framework Mode routing](framework-routing.md) | What differs from Data Mode, `routes.ts`, native `.route.ts` exports, generated page props, shared cache, SPA root, migration and checks |
 | [Server data](server-data.md) | The API client, services, errors, the Query client, keys, reading, mutations |
@@ -32,6 +36,10 @@ for the commands that validate each mode.
 | [Glossary](glossary.md) | Every term, with one meaning each |
 
 Start with this page, then [recipes](recipes.md) for the change in hand.
+
+For a first reading, follow the [visual glossary](visual-glossary.md),
+[state ownership](state/README.md), and then the
+[command sequences](state/commands.md#one-confirmation-from-click-to-reply).
 
 ## Who owns what
 
@@ -47,15 +55,28 @@ Start with this page, then [recipes](recipes.md) for the change in hand.
 
 ## How a page works
 
-```text
-URL ──► guard (session) ──► load (warm the cache) ──► page renders       
-                                                              │
-        component ◄── feature hook ◄── Query cache            │ reads
-            │              ▲                                  │
-            │ intent       └── route store ◄── ports ◄── provider    
-            ▼
-        mutation or command ──► service ──► API ──► invalidate the cache
+```mermaid
+flowchart TB
+    navigation["URL, session guard, loader"]
+    cache["Query cache: server data"]
+    page["Page and its capabilities"]
+    store["Route store: shared screen state"]
+    write["Mutation or command"]
+    service["Service and API client"]
+    navigation -->|"warms"| cache
+    navigation -->|"loads"| page
+    cache -->|"read through feature hooks"| page
+    store -->|"read through feature hooks"| page
+    page -->|"local intents"| store
+    page -->|"write intents"| write
+    write -->|"calls"| service
+    write -->|"invalidates after settlement"| cache
 ```
+
+This is a map of responsibilities, not an import graph. A command slice is part
+of the route store, and its provider-supplied port calls the service and refreshes
+the cache. [Route stores](state/route-stores.md#how-the-slices-connect) shows that
+wiring; [Server data](server-data.md#who-refreshes-the-cache) shows the write loop.
 
 1. **The guard** on the shell route makes sure there is a session before anything
    under it loads.

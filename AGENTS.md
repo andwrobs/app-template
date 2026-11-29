@@ -5,6 +5,9 @@ Nothing here permits publishing, pushing, merging, or sending messages.
 
 ## Map
 
+For audits of another application, use the [alignment handoff](START-HERE.md).
+It includes the export and freshness-check commands.
+
 | Path | What it is |
 | --- | --- |
 | `starter/` | The starter; apps are generated from it. `starter/AGENTS.md` governs work inside it. |

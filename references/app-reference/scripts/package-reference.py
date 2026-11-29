@@ -23,6 +23,9 @@ def files(directory):
 def main():
     subprocess.run([sys.executable, str(ROOT / "sync-docs.py"), "--check"], check=True)
     sources = list(files(ROOT))
+    shared_check = ROOT / "scripts/check-boundaries.mjs"
+    if shared_check.is_symlink():
+        sources.append(shared_check)
     # A fixed timestamp and permissions make identical sources produce identical ZIPs.
     with zipfile.ZipFile(OUTPUT, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for source in sources:

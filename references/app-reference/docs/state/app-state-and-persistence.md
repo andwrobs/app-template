@@ -4,6 +4,36 @@ Part of the [app reference](../README.md), under [state](README.md).
 
 State that outlives every screen, and the one way anything is kept across reloads.
 
+## Navigation and reload
+
+A route store belongs to a subject on screen. An app-lifetime store stays available
+across navigation in the same tab. Persistence retains selected values across a
+reload; it does not retain the running store or its pending work.
+
+```mermaid
+flowchart TB
+    subgraph tab["Current app instance in the tab"]
+        subgraph subject["Current subject on screen"]
+            routeStore["Route store: selection, details, Archive"]
+        end
+        appStore["App-lifetime owner: uploads or shared coordination"]
+        settings["Persisted store: settings or device memory"]
+        persist["persist with partialize"]
+        adapter["Viewer storage adapter"]
+        settings -->|"selected values only"| persist
+        persist -->|"reads and writes through"| adapter
+    end
+    storage["Browser storage: values keyed by viewer"]
+    adapter -->|"saves values"| storage
+    storage -->|"restores values after viewer is known"| adapter
+```
+
+Leaving the subject replaces the route store's visible state; an already issued
+request can [finish after unmount](commands.md#leaving-the-screen-during-a-request).
+Reloading starts a new app instance. Only explicitly persisted values can return
+through the storage adapter. See [Session](../session.md#what-the-browser-remembers-per-person)
+for how the viewer selects the storage keys.
+
 ## App-lifetime stores
 
 A store is app-lifetime only when its state must survive leaving the screen: work
@@ -169,17 +199,20 @@ The store is private to its folder:
 
 ```ts
 // src/lib/preferences/settings.store.ts
+import { z } from "zod";
 import { create } from "zustand";
 import { createJSONStorage, devtools, persist } from "zustand/middleware";
 import { onStoredChange, onViewerChange, viewerStorage } from "./viewer-storage";
 
-export type TaskView = "list" | "board";
+const taskViewSchema = z.enum(["list", "board"]);
+const settingsSchema = z.object({
+	taskView: taskViewSchema.catch("list"),
+	detailsOpen: z.boolean().catch(false),
+});
+const legacySettings = z.object({ view: z.unknown().optional(), detailsOpen: z.unknown().optional() });
 
-export type SettingsState = {
-	taskView: TaskView;
-	/** The docked details column is open. */
-	detailsOpen: boolean;
-};
+export type TaskView = z.infer<typeof taskViewSchema>;
+export type SettingsState = z.infer<typeof settingsSchema>;
 
 export type SettingsActions = {
 	actions: {
@@ -214,20 +247,16 @@ export const useSettingsStore = create<SettingsState & SettingsActions>()(
 				// Bump when the stored shape changes, and bring old values forward.
 				version: 2,
 				migrate: (persisted, version) => {
-					const stored = { ...(persisted as Record<string, unknown>) };
-					// v1 called it `view`.
-					if (version < 2) stored.taskView = stored.view;
-					return stored;
+					const legacy = legacySettings.safeParse(persisted);
+					if (version < 2 && legacy.success) {
+						return settingsSchema.parse({ ...legacy.data, taskView: legacy.data.view });
+					}
+					return settingsSchema.catch(initialState).parse(persisted);
 				},
-				// Stored text can be stale or edited: accept known values, default the rest.
-				merge: (persisted, current) => {
-					const stored = persisted as Partial<Record<keyof SettingsState, unknown>> | null;
-					return {
-						...current,
-						taskView: stored?.taskView === "board" ? "board" : "list",
-						detailsOpen: stored?.detailsOpen === true,
-					};
-				},
+				merge: (persisted, current) => ({
+					...current,
+					...settingsSchema.catch(initialState).parse(persisted),
+				}),
 			},
 		),
 		{ name: storageName, enabled: import.meta.env.DEV },

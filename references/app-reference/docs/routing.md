@@ -28,7 +28,7 @@ role is in the name and a search for `.route.ts` or `.queries.ts` finds every on
 | `project.queries.ts` | Query options for the data this route reads | `projectTasksOptions` |
 | `project.search.ts` | The route's search params: schema, parser, hook | `parseProjectSearch`, `useProjectSearch` |
 | `project.store.ts` | The screen's shared client state, when capabilities share any ([route stores](state/route-stores.md)) | `createProjectStore` |
-| `project.provider.tsx` | Builds the store's ports and provides it, keyed by the subject | `ProjectProvider` |
+| `project.provider.tsx` | Binds the initializer and provides the store, keyed by the subject | `ProjectProvider` |
 | `app-shell.layout.tsx` | For a layout route: what surrounds its children, with an `<Outlet />` | `AppShellLayout` |
 
 A route has only the files it needs. A static page is a `.route.ts` and a
@@ -224,11 +224,41 @@ same cache.
 
 ## Loading data
 
+The loader prepares the cache; the page reads that same cache. This sequence uses
+the default `ensureQueryData` path, after the session guard has allowed navigation.
+
+```mermaid
+sequenceDiagram
+    participant loader as Route load
+    participant cache as Query client
+    participant service as Task service
+    participant page as Project page
+    loader->>cache: ensureQueryData(projectTasksOptions)
+    alt No cached data
+        cache->>service: Fetch tasks
+        service-->>cache: Tasks
+    else Cached data exists
+        cache->>cache: Use cached tasks, fresh or stale
+    end
+    cache-->>loader: Data available
+    loader-->>page: Navigation can render the page
+    page->>cache: Read with the same query options
+    cache-->>page: Cached tasks
+    opt Cached tasks are stale
+        cache->>service: Background refetch on mount
+        service-->>cache: Current tasks
+        cache-->>page: Updated tasks
+    end
+```
+
+The arrow from loader to page means navigation is ready, not that task data is
+passed as props or loader data. The different cache calls are compared below.
+
 ```ts
 // src/routes/project/project.queries.ts
 import { queryOptions } from "@tanstack/react-query";
 import { taskKeys } from "~/lib/tasks/tasks.queries";
-import type { TaskOrder } from "~/lib/tasks/tasks.service";
+import type { TaskOrder } from "~/lib/tasks/tasks";
 import { getTaskService } from "~/services";
 
 /** The project's tasks. The loader and the page both use it, so they share one cache entry. */
@@ -264,16 +294,18 @@ the session.
 // src/routes/project/project.page.tsx
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { DetailsToggle } from "./lib/details/details-toggle";
+import { useDetailsFocusReturn } from "./lib/details/use-details";
 import { ProjectProvider } from "./project.provider";
 import { projectTasksOptions } from "./project.queries";
 import { useProjectSearch } from "./project.search";
 
-export function ProjectPage({ params: { projectId } }: { params: { projectId: string } }) {
+function ProjectContent({ projectId }: { projectId: string }) {
+	useDetailsFocusReturn();
 	const { order } = useProjectSearch();
 	// The loader put it in the cache, so `tasks` is never undefined.
 	const { data: tasks } = useSuspenseQuery(projectTasksOptions(projectId, order));
 	return (
-		<ProjectProvider projectId={projectId}>
+		<>
 			<title>{`Project ${projectId}`}</title>
 			<h1>Tasks</h1>
 			<DetailsToggle />
@@ -282,6 +314,14 @@ export function ProjectPage({ params: { projectId } }: { params: { projectId: st
 					<li key={task.id}>{task.name}</li>
 				))}
 			</ul>
+		</>
+	);
+}
+
+export function ProjectPage({ params: { projectId } }: { params: { projectId: string } }) {
+	return (
+		<ProjectProvider projectId={projectId}>
+			<ProjectContent projectId={projectId} />
 		</ProjectProvider>
 	);
 }
@@ -548,11 +588,14 @@ A link can warm the next page's data when the user shows intent, with the same
 query options the route's `load` uses:
 
 ```tsx
-<Link
-	onFocus={() => void queryClient.prefetchQuery(projectTasksOptions(project.id, "name"))}
-	onMouseEnter={() => void queryClient.prefetchQuery(projectTasksOptions(project.id, "name"))}
-	to={`/projects/${project.id}`}
->
+function usePrefetchProject(projectId: string) {
+	const queryClient = useQueryClient();
+	return () => void queryClient.prefetchQuery(projectTasksOptions(projectId, "name"));
+}
+
+// Inside the component
+const prefetch = usePrefetchProject(project.id);
+return <Link onFocus={prefetch} onMouseEnter={prefetch} to={`/projects/${project.id}`}>{project.name}</Link>;
 ```
 
 Do this for the few links where the wait is worth removing, not for every link.

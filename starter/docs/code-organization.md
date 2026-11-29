@@ -148,7 +148,7 @@ file lengths, and naming checks don't prove encapsulation.
 `lib/ui` holds shadcn Aria primitives, patterns built from them, and `cn`. Subfolders
 are components, never categories. It can import React, React Aria, styling utilities,
 icons, and whatever its registry components need. It never imports React Router,
-TanStack, Zustand, other `~/lib` code, or routes (Biome enforces this).
+TanStack, Zustand, other `~/lib` code, or routes (the architecture checks enforce this).
 
 `root.tsx` wraps routes in `AppLayout` (a header). For a dashboard-style app, render
 `SidebarLayout` instead; both read the links in `lib/app/nav.ts`.
@@ -167,7 +167,7 @@ root.tsx  ──►  lib/app           ──►  lib/query, lib/ui
 ```
 
 `src/lib` never imports `src/routes`, and no file outside a route imports its `lib/`
-or role files (Biome enforces both). `src/routes.ts` names route modules by path.
+or role files (the architecture checks enforce both). `src/routes.ts` names route modules by path.
 
 Because `lib/ui` has no app imports, it can become a workspace package later without a
 rewrite. Do that when it has its own API or owner, or a second app uses it.
@@ -186,6 +186,13 @@ this doc together.
   that shadows it. Delete that file and fix its imports.
 - Blocks (`registry:block`) land in `lib/ui` too. Move route links, data loading, and
   app state into `lib/app` or the owning route. Lint flags them.
+
+## Type contracts and comments
+
+Declare service contracts and shared boundary return types. Pages, hooks and thin
+adapters may infer theirs. Document lifetime, failures, cleanup and any type
+assertion that bridges a library contract. Use a schema for external structured
+data and an explicit parser or allowlist for a small URL parameter.
 
 ## Examples
 

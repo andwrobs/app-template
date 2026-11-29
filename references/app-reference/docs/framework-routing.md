@@ -159,6 +159,30 @@ changing its `.route.ts` alone.
 
 ## The shared browser cache and initial load
 
+Build-time output and browser memory are different things. This is the current
+SPA setup; it does not add a server-rendered data hydration path.
+
+```mermaid
+flowchart TB
+    subgraph buildTime["At build time"]
+        prerender["Prerender root document and fallback"]
+        html["Static HTML"]
+        prerender -->|"produces"| html
+    end
+    subgraph browser["In the browser"]
+        fallback["Initial fallback while loaders prepare the page"]
+        loader["clientLoader"]
+        cache["One browser Query client"]
+        provider["Root Query provider"]
+        page["Page queries"]
+        fallback -->|"waits for"| loader
+        loader -->|"warms"| cache
+        provider -->|"provides the same client"| cache
+        page -->|"reads through the provider"| cache
+    end
+    html -->|"loads as"| fallback
+```
+
 The Framework provider and `clientLoader` import the same browser Query client.
 The example's client module constructs it once using the shared factory from
 the Data Mode source. Do not create a second client in a loader: the page would

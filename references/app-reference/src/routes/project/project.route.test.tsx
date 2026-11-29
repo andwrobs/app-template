@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { renderRoute } from "../../../test-utils/render-route";
 import { stubApi } from "../../../test-utils/stub-api";
@@ -26,4 +26,18 @@ test("a project the server doesn't have shows Not found", async () => {
 	renderRoute(projectRoute, "/projects/nope");
 
 	expect(await screen.findByRole("heading", { name: "Not found" })).toBeDefined();
+});
+
+test("toggling details from a button child restores focus to the actual opener", async () => {
+	stubApi({ "GET /api/projects/p1/tasks": [] });
+	renderRoute(projectRoute, "/projects/p1");
+	const toggle = await screen.findByRole("button", { name: "Details" });
+	const child = document.createElement("span");
+	child.tabIndex = -1;
+	toggle.appendChild(child);
+	fireEvent.click(child);
+	expect(toggle.getAttribute("aria-pressed")).toBe("true");
+	fireEvent.click(child);
+	expect(toggle.getAttribute("aria-pressed")).toBe("false");
+	expect(document.activeElement).toBe(toggle);
 });
